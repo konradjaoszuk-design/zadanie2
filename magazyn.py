@@ -3,7 +3,6 @@ from __future__ import annotations
 import random
 import pandas as pd
 
-# Przykładowy zestaw 7 towarów dla wariantu: Magazyn opakowań i wyposażenia logistycznego
 TOWARY_BAZOWE: list[str] = [
     "Paleta drewniana EUR",
     "Folia stretch czarna",
@@ -81,7 +80,6 @@ def wydanie(df: pd.DataFrame, nazwa: str, n: int) -> pd.DataFrame:
             f"żądano wydania {ilosc} szt."
         )
 
-    # Przy stanie 0 wiersz pozostaje w tabeli
     kopia.loc[maska, "liczba"] = obecny_stan - ilosc
     return kopia
 
@@ -100,3 +98,27 @@ def podsumowanie_magazynu(df: pd.DataFrame) -> dict[str, int]:
         "suma_sztuk": int(df["liczba"].sum()),
         "pozycje_zerowe": int((df["liczba"] == 0).sum()),
     }
+
+
+def zestawienie_ruchow(historia_df: pd.DataFrame) -> pd.DataFrame:
+    """Agreguje przyjęte i wydane sztuki dla każdego towaru pod wykres słupkowy."""
+    kolumny = ["Przyjęcia", "Wydania"]
+    if historia_df.empty:
+        return pd.DataFrame(columns=kolumny).set_index(
+            pd.Index([], name="nazwa")
+        )
+
+    tabela = historia_df.pivot_table(
+        index="nazwa",
+        columns="typ",
+        values="ilosc",
+        aggfunc="sum",
+        fill_value=0,
+    )
+
+    for kol in kolumny:
+        if kol not in tabela.columns:
+            tabela[kol] = 0
+
+    wynik = tabela[kolumny].astype("int64")
+    return wynik
