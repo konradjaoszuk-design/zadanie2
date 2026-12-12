@@ -2,10 +2,12 @@ import pandas as pd
 import streamlit as st
 from magazyn import (
     generuj_towary,
+    pobierz_parametry_cenowe,
     podsumowanie_magazynu,
     przyjecie,
     raport_dla_kierownictwa,
     wydanie,
+    wylicz_wartosci_magazynu,
     zestawienie_ruchow,
 )
 
@@ -17,11 +19,17 @@ st.set_page_config(
 st.title("System magazynowy – Etap 1")
 st.caption(
     "Wariant: Magazyn opakowań i wyposażenia logistycznego | "
-    "Dane, ruchy oraz raport wyłącznie w pamięci sesji"
+    "Dane, wycena, VAT, ruchy oraz raport wyłącznie w pamięci sesji"
 )
 
 if "towary" not in st.session_state:
     st.session_state["towary"] = generuj_towary(seed=42)
+
+if "cennik" not in st.session_state:
+    st.session_state["cennik"] = pobierz_parametry_cenowe(
+        st.session_state["towary"]["nazwa"].astype(str).tolist(),
+        seed=42,
+    )
 
 if "historia" not in st.session_state:
     st.session_state["historia"] = pd.DataFrame(
@@ -62,6 +70,19 @@ with st.form("formularz_operacji", clear_on_submit=False):
         horizontal=True,
     )
 
+    with st.expander("Opcjonalne parametry dla nowego towaru (cena netto i VAT)"):
+        nowa_cena_netto = st.number_input(
+            "Cena jednostkowa netto (PLN)",
+            min_value=0.01,
+            step=0.5,
+            value=20.0,
+        )
+        nowy_vat = st.selectbox(
+            "Stawka podatku VAT (%)",
+            options=[23, 8, 5, 0],
+            index=0,
+        )
+
     zatwierdz = st.form_submit_button("Wykonaj operację")
 
 if zatwierdz:
@@ -76,6 +97,22 @@ if zatwierdz:
                 nazwa_docelowa,
                 int(ilosc),
             )
+            nazwa_czyszczona = nazwa_docelowa.strip()
+            if nazwa_czyszczona not in st.session_state["cennik"]["nazwa"].values:
+                nowy_cennik = pd.DataFrame(
+                    [
+                        {
+                            "nazwa": nazwa_czyszczona,
+                            "cena_netto": round(float(nowa_cena_netto), 2),
+                            "vat_pct": int(nowy_vat),
+                        }
+                    ],
+                    columns=["nazwa", "cena_netto", "vat_pct"],
+                )
+                st.session_state["cennik"] = pd.concat(
+                    [st.session_state["cennik"], nowy_cennik],
+                    ignore_index=True,
+                )
             typ_ruchu = "Przyjęcia"
             st.session_state["ostatni_komunikat"] = (
                 f"Przyjęto {int(ilosc)} szt. towaru: {nazwa_docelowa}."
@@ -121,9 +158,13 @@ kol1.metric("Liczba pozycji", stats["liczba_pozycji"])
 kol2.metric("Łączna liczba sztuk", stats["suma_sztuk"])
 kol3.metric("Pozycje o stanie 0", stats["pozycje_zerowe"])
 
-st.subheader("Aktualny stan magazynu")
-st.dataframe(
+st.subheader("Aktualny stan i wartość magazynu")
+tabela_wyceny = wylicz_wartosci_magazynu(
     st.session_state["towary"],
+    cennik_df=st.session_state["cennik"],
+)
+st.dataframe(
+    tabela_wyceny,
     use_container_width=True,
     hide_index=True,
 )
@@ -154,16 +195,23 @@ st.header("Raport dla kierownictwa")
 raport = raport_dla_kierownictwa(
     st.session_state["towary"],
     st.session_state["historia"],
+    cennik_df=st.session_state["cennik"],
 )
 
 r_kol1, r_kol2, r_kol3, r_kol4 = st.columns(4)
 r_kol1.metric("Operacje w sesji", raport["liczba_operacji"])
 r_kol2.metric("Suma przyjęć", raport["suma_przyjec"])
 r_kol3.metric("Suma wydań", raport["suma_wydan"])
-r_kol4.metric("Bilans netto", raport["bilans_netto"])
+r_kol4.metric("Bilans netto (szt.)", raport["bilans_netto"])
+
+w_kol1, w_kol2, w_kol3 = st.columns(3)
+w_kol1.metric("Wartość netto (PLN)", f"{raport['wartosc_netto_razem']:.2f}")
+w_kol2.metric("Podatek VAT (PLN)", f"{raport['kwota_vat_razem']:.2f}")
+w_kol3.metric("Wartość brutto (PLN)", f"{raport['wartosc_brutto_razem']:.2f}")
 
 st.markdown(
-    f"**Największy zapas:** {raport['lider_nazwa']} ({raport['lider_stan']} szt.)"
+    f"**Największa wartość brutto na stanie:** {raport['lider_nazwa']} "
+    f"(stan: {raport['lider_stan']} szt.)"
 )
 
 if raport["towary_zero"]:
