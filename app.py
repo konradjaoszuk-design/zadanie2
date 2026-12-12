@@ -1,5 +1,12 @@
+import pandas as pd
 import streamlit as st
-from magazyn import generuj_towary, podsumowanie_magazynu, przyjecie, wydanie
+from magazyn import (
+    generuj_towary,
+    podsumowanie_magazynu,
+    przyjecie,
+    wydanie,
+    zestawienie_ruchow,
+)
 
 st.set_page_config(
     page_title="Magazyn – Etap 1 (pamięć sesji)",
@@ -9,12 +16,16 @@ st.set_page_config(
 st.title("System magazynowy – Etap 1")
 st.caption(
     "Wariant: Magazyn opakowań i wyposażenia logistycznego | "
-    "Dane wyłącznie w pamięci sesji (bez pliku i bazy danych)"
+    "Dane oraz historia ruchów wyłącznie w pamięci sesji"
 )
 
-# Generowanie danych tylko raz na sesję użytkownika
 if "towary" not in st.session_state:
     st.session_state["towary"] = generuj_towary(seed=42)
+
+if "historia" not in st.session_state:
+    st.session_state["historia"] = pd.DataFrame(
+        columns=["nr", "nazwa", "typ", "ilosc"]
+    )
 
 if "ostatni_komunikat" not in st.session_state:
     st.session_state["ostatni_komunikat"] = None
@@ -22,7 +33,6 @@ if "ostatni_komunikat" not in st.session_state:
 if "ostatni_blad" not in st.session_state:
     st.session_state["ostatni_blad"] = None
 
-# Formularz operacji magazynowych
 with st.form("formularz_operacji", clear_on_submit=False):
     st.subheader("Rejestracja operacji")
 
@@ -65,6 +75,7 @@ if zatwierdz:
                 nazwa_docelowa,
                 int(ilosc),
             )
+            typ_ruchu = "Przyjęcia"
             st.session_state["ostatni_komunikat"] = (
                 f"Przyjęto {int(ilosc)} szt. towaru: {nazwa_docelowa}."
             )
@@ -74,9 +85,26 @@ if zatwierdz:
                 nazwa_docelowa,
                 int(ilosc),
             )
+            typ_ruchu = "Wydania"
             st.session_state["ostatni_komunikat"] = (
                 f"Wydano {int(ilosc)} szt. towaru: {nazwa_docelowa}."
             )
+
+        nowy_rekord = pd.DataFrame(
+            [
+                {
+                    "nr": len(st.session_state["historia"]) + 1,
+                    "nazwa": nazwa_docelowa.strip(),
+                    "typ": typ_ruchu,
+                    "ilosc": int(ilosc),
+                }
+            ],
+            columns=["nr", "nazwa", "typ", "ilosc"],
+        )
+        st.session_state["historia"] = pd.concat(
+            [st.session_state["historia"], nowy_rekord],
+            ignore_index=True,
+        )
     except ValueError as exc:
         st.session_state["ostatni_blad"] = str(exc)
 
@@ -86,7 +114,6 @@ if st.session_state["ostatni_blad"]:
 if st.session_state["ostatni_komunikat"]:
     st.success(st.session_state["ostatni_komunikat"])
 
-# Dodatkowa funkcja: podsumowanie stanu magazynu
 stats = podsumowanie_magazynu(st.session_state["towary"])
 kol1, kol2, kol3 = st.columns(3)
 kol1.metric("Liczba pozycji", stats["liczba_pozycji"])
@@ -99,3 +126,23 @@ st.dataframe(
     use_container_width=True,
     hide_index=True,
 )
+
+st.subheader("Wykres przyjęć i wydań według towaru")
+wykres_towary = zestawienie_ruchow(st.session_state["historia"])
+if wykres_towary.empty:
+    st.info("Wykonaj pierwsze przyjęcie lub wydanie, aby zobaczyć wykres ruchów.")
+else:
+    st.bar_chart(wykres_towary)
+
+    st.subheader("Przebieg kolejnych operacji (przyjęcia vs wydania)")
+    przebieg = st.session_state["historia"].pivot_table(
+        index="nr",
+        columns="typ",
+        values="ilosc",
+        aggfunc="sum",
+        fill_value=0,
+    )
+    for kol in ["Przyjęcia", "Wydania"]:
+        if kol not in przebieg.columns:
+            przebieg[kol] = 0
+    st.bar_chart(przebieg[["Przyjęcia", "Wydania"]])
