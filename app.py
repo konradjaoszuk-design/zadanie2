@@ -4,6 +4,7 @@ from magazyn import (
     generuj_towary,
     podsumowanie_magazynu,
     przyjecie,
+    raport_dla_kierownictwa,
     wydanie,
     zestawienie_ruchow,
 )
@@ -16,7 +17,7 @@ st.set_page_config(
 st.title("System magazynowy – Etap 1")
 st.caption(
     "Wariant: Magazyn opakowań i wyposażenia logistycznego | "
-    "Dane oraz historia ruchów wyłącznie w pamięci sesji"
+    "Dane, ruchy oraz raport wyłącznie w pamięci sesji"
 )
 
 if "towary" not in st.session_state:
@@ -146,3 +147,33 @@ else:
         if kol not in przebieg.columns:
             przebieg[kol] = 0
     st.bar_chart(przebieg[["Przyjęcia", "Wydania"]])
+
+st.divider()
+st.header("Raport dla kierownictwa")
+
+raport = raport_dla_kierownictwa(
+    st.session_state["towary"],
+    st.session_state["historia"],
+)
+
+r_kol1, r_kol2, r_kol3, r_kol4 = st.columns(4)
+r_kol1.metric("Operacje w sesji", raport["liczba_operacji"])
+r_kol2.metric("Suma przyjęć", raport["suma_przyjec"])
+r_kol3.metric("Suma wydań", raport["suma_wydan"])
+r_kol4.metric("Bilans netto", raport["bilans_netto"])
+
+st.markdown(
+    f"**Największy zapas:** {raport['lider_nazwa']} ({raport['lider_stan']} szt.)"
+)
+
+if raport["towary_zero"]:
+    lista_zerowych = ", ".join(raport["towary_zero"])
+    st.warning(f"Pozycje wyczerpane (stan 0 szt.): {lista_zerowych}")
+else:
+    st.info("Brak pozycji wyczerpanych (żaden towar nie ma stanu 0 szt.).")
+
+st.dataframe(
+    raport["tabela_raportu"],
+    use_container_width=True,
+    hide_index=True,
+)
